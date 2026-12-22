@@ -93,6 +93,8 @@ class Recognizer:
         self.voiceprints = {speaker: Voiceprint() for speaker in speakers}
         self.results = {satellite: Result("no_utterance") for satellite in self.satellites}
         self.enrolling: str | None = None
+        # The context ID of each satellite's last request, which the conversation agent's tools carry too.
+        self._contexts: dict[str, str] = {}
         self._store = voiceprint_store(hass)
         self._seq = dict.fromkeys(self.satellites, 0)
         self._captured = dict.fromkeys(self.satellites, 0)
@@ -172,6 +174,7 @@ class Recognizer:
             if (task := asyncio.current_task()) is not None:
                 self._pending[task] = (satellite, self._seq[satellite])
             self._ensure_tees()
+            self._contexts[satellite] = new.context.id
             self._publish(satellite, Result("listening"))
         elif old is not None and old.state == AssistSatelliteState.LISTENING:
             if self._captured[satellite] != self._seq[satellite]:
@@ -183,6 +186,7 @@ class Recognizer:
         ):
             # A run that starts past speech-to-text, such as STT on the satellite itself: there is no audio to
             # score, and the previous verdict must not stand for this request.
+            self._contexts[satellite] = new.context.id
             self._seq[satellite] += 1
             self._publish(satellite, Result("not_captured"))
 
@@ -264,6 +268,11 @@ class Recognizer:
     def _publish(self, satellite: str, result: Result) -> None:
         self.results[satellite] = result
         async_dispatcher_send(self.hass, self.signal(satellite))
+
+    @callback
+    def satellite_for(self, context_id: str) -> str | None:
+        """The satellite whose last request has this context, or None."""
+        return next((satellite for satellite, context in self._contexts.items() if context == context_id), None)
 
     @callback
     def _speakers_changed(self) -> None:

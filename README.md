@@ -46,19 +46,21 @@ Both parts come from this repository.
    utterance, or `unknown`.
 4. [Calibrate the threshold](docs/enrollment.md#calibrate) with your own satellites and voices.
 
-A script that Assist calls can then answer only the right person at a satellite:
+An LLM conversation agent with access to Assist can now tell who is asking: Voxprint gives it a tool for
+that, and there is nothing to set up. Ask it "who am I?".
+
+A script that Assist calls can answer only the right person:
 
 ```yaml
-condition: template
-value_template: >-
-  {{ not context.user_id
-     and states('sensor.kitchen_satellite_speaker') == 'Alice'
-     and now() - states.sensor.kitchen_satellite_speaker.last_updated < timedelta(seconds=30) }}
+- action: voxprint.get_speaker
+  response_variable: asker
+- if: "{{ asker.speaker != 'Alice' }}"
+  then:
+    - stop: Not allowed
 ```
 
-The sensor says who spoke at that satellite, not who started the script, so configure every satellite
-in your home. [docs/automations.md](docs/automations.md) explains the rules, and has a script that
-accepts either a logged-in user or a recognized voice.
+[docs/automations.md](docs/automations.md) explains how it finds the request, and how to use the speaker
+sensors instead.
 
 ## Entities
 

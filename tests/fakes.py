@@ -16,7 +16,7 @@ from homeassistant.components.assist_pipeline import PipelineStage
 from homeassistant.components.assist_satellite import AssistSatelliteConfiguration, AssistSatelliteEntity
 from homeassistant.config_entries import SOURCE_USER, ConfigEntry, ConfigSubentryData
 from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers.device_registry import DeviceInfo
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker, AiohttpClientMockResponse
@@ -122,6 +122,17 @@ class FakeSatellite(AssistSatelliteEntity):
         await self.async_accept_pipeline_from_satellite(
             stream(), start_stage=PipelineStage.STT, end_stage=PipelineStage.STT
         )
+
+
+async def say(satellite: FakeSatellite, voice: int, context: Context) -> None:
+    """One utterance, returning when STT ends: the score is still on its way."""
+
+    async def stream() -> AsyncIterator[bytes]:
+        yield audio(voice)
+
+    await satellite.async_accept_pipeline_from_satellite(
+        stream(), start_stage=PipelineStage.STT, end_stage=PipelineStage.STT, context=context
+    )
 
 
 class FakeApp:

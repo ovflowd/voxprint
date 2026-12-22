@@ -21,5 +21,10 @@
         }
       }
     }
+  },
+  "services": {
+    "get_speaker": {
+      "service": "mdi:account-question"
+    }
   }
 }

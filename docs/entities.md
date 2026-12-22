@@ -46,6 +46,14 @@ Each speaker is a device of its own.
 | `sensor.<speaker>_enrolled_utterances` | How many utterances the voiceprint holds, up to 150 |
 | `button.<speaker>_reset_voiceprint` | Delete this speaker's voiceprint. Nothing asks for confirmation |
 
+## Action
+
+`voxprint.get_speaker` returns who spoke the request that is being handled:
+[automations.md](automations.md#ask-who-is-speaking) shows how to use it.
+
+LLM conversation agents get the same answer as a tool, `voxprint__get_speaker`:
+[automations.md](automations.md#let-the-assistant-know-who-is-speaking).
+
 ## Repairs
 
 | Repair | |
