@@ -46,7 +46,10 @@ captured audio to the app (`POST /v1/embed`, 16 kHz 16-bit mono PCM). The app:
 
 1. scales the clip so its loudest samples sit near -20 dBFS (some satellites, the Voice PE among them,
    deliver speech around -60 dBFS);
-2. keeps the 25 ms frames more than 10 dB above the clip's noise floor, at most 6 seconds of them;
+2. keeps the 25 ms frames more than 10 dB above the clip's noise floor, at most 6 seconds of them. When
+   the clip has hardly a pause in a noisy room, or its pauses are digital silence, speech itself sets that
+   floor, so frames within 15 or 20 dB of the clip's loud ones are kept too. Steady noise is dropped, noise
+   that swells by 6 dB or more may not be;
 3. computes 80-band filter banks, removes their per-utterance mean, and runs WeSpeaker ResNet34-LM,
    which returns a 256-number embedding.
 

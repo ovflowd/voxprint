@@ -13,6 +13,7 @@ import time
 
 from aiohttp import ClientTimeout
 import numpy as np
+import pytest
 
 from conftest import FakeModel
 import server
@@ -41,6 +42,67 @@ def test_voiced_keeps_speech_and_drops_the_silence_around_it() -> None:
     x = server.normalized(with_silence(voice(*LOW, seconds=2.0), pad_s=1.0))
     kept = len(server.voiced(x)) / SR
     assert 1.8 < kept < 2.3
+
+
+def test_a_click_or_a_beep_louder_than_the_speech_does_not_hide_it() -> None:
+    x = with_silence(voice(*LOW, seconds=2.0, level=0.03), pad_s=0.5)
+    x += 0.0003 * np.random.default_rng(0).standard_normal(len(x)).astype(np.float32)
+    quiet = len(server.voiced(server.normalized(x))) / SR
+    click, beep = x.copy(), x.copy()
+    click[1000:1320] = 0.6
+    click[1000:1320:2] = -0.6
+    beep[1000:5000] += 0.35 * np.sin(2 * np.pi * 880 * np.arange(4000) / SR)
+    assert abs(len(server.voiced(server.normalized(click))) / SR - quiet) < 0.1
+    assert abs(len(server.voiced(server.normalized(beep))) / SR - quiet) < 0.35
+
+
+def test_a_dc_offset_does_not_change_what_is_speech() -> None:
+    x = with_silence(voice(*LOW, seconds=2.0, level=0.03))
+    assert abs(len(server.voiced(server.normalized(x + 0.01))) - len(server.voiced(server.normalized(x)))) < 0.1 * SR
+
+
+def noise(seconds: float, level: float) -> np.ndarray:
+    return (level * np.random.default_rng(0).standard_normal(int(seconds * SR))).astype(np.float32)
+
+
+def rms(x: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(x**2)))
+
+
+def test_speech_in_a_noisy_room_without_a_pause_is_kept() -> None:
+    x = voice(*LOW, seconds=2.0)
+    x += noise(2.0, 0.3 * rms(x))
+    assert len(server.voiced(server.normalized(x))) / SR > 1.5
+
+
+@pytest.mark.parametrize("lead_s", [0.0, 1.0])
+def test_a_short_command_in_a_noisy_room_does_not_take_the_noise_along(lead_s: float) -> None:
+    x = voice(*LOW, seconds=0.5)
+    x = np.concatenate([np.zeros(SR // 2, np.float32), x, np.zeros(2 * SR, np.float32)]) + noise(3.0, 0.2 * rms(x))
+    # A satellite's noise suppression may start with digital silence.
+    x = np.concatenate([np.zeros(int(lead_s * SR), np.float32), x])
+    assert 0.3 < len(server.voiced(server.normalized(x))) / SR < 0.8
+
+
+def test_noise_in_a_short_pause_is_not_speech() -> None:
+    x = voice(*LOW, seconds=2.0)
+    x = with_silence(x, 0.25) + noise(2.5, 0.12 * rms(x))
+    assert 1.8 < len(server.voiced(server.normalized(x))) / SR < 2.15
+
+
+def test_digital_silence_between_words_does_not_cost_speech() -> None:
+    # Each word fades by 30 dB. About 20 dB of that is speech worth scoring.
+    word = voice(*LOW, seconds=0.6)
+    word *= np.geomspace(1.0, 10 ** (-30 / 20), len(word), dtype=np.float32)
+    x = np.concatenate([with_silence(word, 0.3), with_silence(word, 0.3)])
+    assert 0.85 < len(server.voiced(server.normalized(x))) / SR < 1.1
+
+
+def test_steady_noise_is_not_speech() -> None:
+    steady = noise(3.0, 0.01)
+    breathing = steady * (1 + 0.25 * np.sin(np.linspace(0, 12, len(steady), dtype=np.float32)))
+    for x in (steady, breathing, np.concatenate([np.zeros(SR, np.float32), steady])):
+        assert len(server.voiced(server.normalized(x))) < server.MIN_EMBED_S * SR
 
 
 def test_voiced_is_empty_for_less_than_one_frame() -> None:

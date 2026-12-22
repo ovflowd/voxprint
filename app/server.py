@@ -40,6 +40,12 @@ MAX_VOICED_S = 6.0
 # audio in RAM.
 MAX_REQUESTS = 5
 FRAME, HOP = 400, 160
+# Frames below this hold no sound at all.
+SILENCE_DB = -95.0
+# Between a clip's quiet and loud frames: steady noise spans under 3 dB, speech over 6 dB even in loud noise.
+SPEECH_SPAN_DB = 6.0
+# Between a clip's quiet and middle frames: about 1 dB when most of it is steady noise around a short command.
+PAUSE_SPAN_DB = 2.0
 OPTIONS_FILE = Path("/data/options.json")
 
 _LOGGER = logging.getLogger("voxprint")
@@ -75,9 +81,9 @@ class Model:
 def normalized(x: np.ndarray) -> np.ndarray:
     """Scale the clip so its loudest samples sit near -20 dBFS.
 
-    Some satellites deliver speech around -60 dBFS (the Home Assistant Voice PE does), which is below
-    the speech gate in voiced(). The embedding itself doesn't depend on gain: fbank means are removed
-    per utterance.
+    Some satellites deliver speech around -60 dBFS (the Home Assistant Voice PE does). voiced() only compares
+    levels within the clip, but its digital silence is an absolute level. The embedding itself doesn't depend
+    on gain: fbank means are removed per utterance.
     """
     ref = float(np.percentile(np.abs(x), 99.9)) if len(x) else 0.0
     if ref < 1e-5:
@@ -87,13 +93,26 @@ def normalized(x: np.ndarray) -> np.ndarray:
 
 
 def voiced(x: np.ndarray) -> np.ndarray:
-    """Keep the 25 ms frames that are more than 10 dB above the clip's noise floor."""
+    """Keep the 25 ms frames that stand out from the clip's noise floor.
+
+    Levels are only compared within the clip, so a click or a beep louder than the speech doesn't hide it.
+    """
     if len(x) < FRAME:
         return x[:0]
     frames = np.lib.stride_tricks.sliding_window_view(x, FRAME)[::HOP]
-    db = 10 * np.log10(np.mean(frames**2, axis=1) + 1e-10)
-    floor = float(np.percentile(db, 10))
-    starts = HOP * np.flatnonzero((db > floor + 10.0) & (db > -50.0))
+    # The variance rather than the power: a microphone's DC offset isn't sound.
+    db = 10 * np.log10(np.var(frames, axis=1) + 1e-10)
+    # Digital silence, as noise suppression leaves it, says nothing about the noise.
+    sound = db > SILENCE_DB
+    if not sound.any():
+        return x[:0]
+    floor, middle, loud = np.percentile(db[sound], (10, 50, 90))
+    cut = floor + 10.0
+    if loud - floor >= SPEECH_SPAN_DB and middle - floor >= PAUSE_SPAN_DB:
+        # Hardly a pause in a noisy room, or only digital silence in the pauses: speech itself sets the floor, so
+        # take what is close to its level. After digital silence a word's quiet end is speech too, not the room.
+        cut = min(cut, loud - (20.0 if sound.mean() < 0.9 else 15.0))
+    starts = HOP * np.flatnonzero(sound & (db > cut))
     edges = np.zeros(len(x) + 1, dtype=np.int32)
     np.add.at(edges, starts, 1)
     np.add.at(edges, starts + FRAME, -1)
