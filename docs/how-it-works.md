@@ -24,11 +24,13 @@ class's method applies again.
 
 Because it sits in front of the engine rather than replacing it, the tee works with any STT entity:
 Home Assistant Cloud, Whisper over Wyoming, or anything else. It can't hear the legacy STT providers
-that aren't entities, nor satellites that run speech-to-text on the device.
+that aren't entities, satellites that run speech-to-text on the device, or conversation agents that take
+the audio themselves.
 
 The method is internal to Home Assistant. If an update renames it or its `metadata` and `stream`
 parameters, Voxprint leaves it alone: STT keeps working, the speaker sensors say `not_captured`, and
-a repair says so.
+a repair says so. If the method stays but the pipeline calls it in a way the tee can't follow, a repair
+says so after a satellite's third request without audio.
 
 ## Which satellite spoke
 

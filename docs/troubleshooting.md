@@ -15,7 +15,12 @@ satellite's pipeline in Settings → Voice assistants → the pipeline → Debug
 **`not_captured`.** The satellite handled a request, but its audio never reached Voxprint's tee:
 - the pipeline uses a legacy STT provider that isn't an entity: it can't be heard;
 - the satellite runs speech-to-text itself, so the request reaches Home Assistant as text;
-- a Home Assistant update changed the STT method the tee relies on. A repair says so; update Voxprint.
+- the pipeline hands the audio to its conversation agent instead of an STT engine, which Home Assistant
+  2027.1 allows: it can't be heard;
+- a Home Assistant update changed the STT method the tee relies on, or how the pipeline calls it. Update
+  Voxprint.
+
+After three such requests in a row, a repair names the satellite.
 
 **`app_unavailable` or `app_timeout`.** The app is stopped, restarting, unreachable, or slower than 3
 seconds. STT is not affected. Turn on the app's *Watchdog*, and check its log at `debug` level for how

@@ -53,6 +53,8 @@ DOCS_URL = "https://github.com/ovflowd/voxprint/blob/main/docs/troubleshooting.m
 DATA_STORE: HassKey[Store[dict[str, Any]]] = HassKey(DOMAIN)
 # Enrollment saves wait this long, so a burst of utterances is written once.
 SAVE_DELAY_S = 10
+# This many requests in a row without audio raise a repair: one can be a run cancelled before STT.
+NOT_CAPTURED_LIMIT = 3
 # The signal key for changes to enrollment or a voiceprint. Results use the satellite's entity ID.
 SPEAKERS = "speakers"
 
@@ -101,6 +103,7 @@ class Recognizer:
         self._unsub_satellites: CALLBACK_TYPE | None = None
         self._cancel_enroll: CALLBACK_TYPE | None = None
         self._enroll_satellite: str | None = None
+        self._not_captured = dict.fromkeys(self.satellites, 0)
         self._stopped = False
 
     async def async_start(self) -> None:
@@ -125,6 +128,8 @@ class Recognizer:
         for entity in list(self._teed):
             tee.uninstall(entity)
         self._teed.clear()
+        for satellite in self.satellites:
+            ir.async_delete_issue(self.hass, DOMAIN, f"not_captured_{satellite}")
 
     def signal(self, key: str) -> str:
         """The dispatcher signal for a satellite's result (its entity ID) or for SPEAKERS."""
@@ -175,7 +180,7 @@ class Recognizer:
             self._publish(satellite, Result("listening"))
         elif old is not None and old.state == AssistSatelliteState.LISTENING:
             if self._captured[satellite] != self._seq[satellite]:
-                self._publish(satellite, Result("not_captured"))
+                self._publish_not_captured(satellite)
         elif (
             new is not None
             and new.state == AssistSatelliteState.PROCESSING
@@ -184,7 +189,21 @@ class Recognizer:
             # A run that starts past speech-to-text, such as STT on the satellite itself: there is no audio to
             # score, and the previous verdict must not stand for this request.
             self._seq[satellite] += 1
-            self._publish(satellite, Result("not_captured"))
+            self._publish_not_captured(satellite)
+
+    @callback
+    def _publish_not_captured(self, satellite: str) -> None:
+        self._publish(satellite, Result("not_captured"))
+        self._not_captured[satellite] += 1
+        # A Home Assistant without the method has a repair of its own, for all satellites at once.
+        if self._not_captured[satellite] == NOT_CAPTURED_LIMIT and tee.supported(stt.SpeechToTextEntity):
+            state = self.hass.states.get(satellite)
+            self._create_issue(
+                "not_captured",
+                ir.IssueSeverity.WARNING,
+                {"satellite": state.name if state else satellite},
+                issue_id=f"not_captured_{satellite}",
+            )
 
     @callback
     def _on_start(self, metadata: stt.SpeechMetadata) -> tee.Capture | None:
@@ -197,6 +216,8 @@ class Recognizer:
             _LOGGER.debug("%s sent audio Voxprint can't read: %s", satellite, metadata)
             return None
         self._captured[satellite] = seq
+        self._not_captured[satellite] = 0
+        ir.async_delete_issue(self.hass, DOMAIN, f"not_captured_{satellite}")
         return tee.Capture(satellite, seq, self.enrolling)
 
     @callback
@@ -316,17 +337,21 @@ class Recognizer:
 
     @callback
     def _create_issue(
-        self, issue_id: str, severity: ir.IssueSeverity, placeholders: dict[str, str] | None = None
+        self,
+        key: str,
+        severity: ir.IssueSeverity,
+        placeholders: dict[str, str] | None = None,
+        issue_id: str | None = None,
     ) -> None:
         ir.async_create_issue(
             self.hass,
             DOMAIN,
-            issue_id,
+            issue_id or key,
             config_entry_id=self.entry.entry_id,
             is_fixable=False,
             learn_more_url=DOCS_URL,
             severity=severity,
-            translation_key=issue_id,
+            translation_key=key,
             translation_placeholders=placeholders,
         )
 

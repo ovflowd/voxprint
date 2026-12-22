@@ -127,6 +127,10 @@
       "title": "The Voxprint app runs another model",
       "description": "The Voxprint app answered with the model `{model}`, which this version of the integration can't compare with its voiceprints, so no speaker is named. Update the app and the integration to matching versions."
     },
+    "not_captured": {
+      "title": "Voxprint can't hear {satellite}",
+      "description": "The last requests at {satellite} reached Home Assistant without audio that Voxprint can copy, so no speaker is named there. Speech-to-text itself keeps working.\n\nThis happens when the satellite runs speech-to-text itself, when its pipeline has a conversation agent that takes the audio itself or a speech-to-text provider that isn't an entity, or when a Home Assistant update changed how the pipeline calls it. If it started with an update of Home Assistant, update Voxprint. If this satellite can't be heard, remove it from Voxprint's options."
+    },
     "unsupported_core": {
       "title": "Voxprint can't hear this version of Home Assistant",
       "description": "The speech-to-text method Voxprint copies audio from is missing in this Home Assistant version, so no speaker is named. Speech-to-text itself keeps working. Update Voxprint, or remove it until an update supports this version."

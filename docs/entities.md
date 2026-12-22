@@ -51,5 +51,6 @@ Each speaker is a device of its own.
 | Repair | |
 |---|---|
 | Voxprint can't hear this version of Home Assistant | The STT method the tee copies audio from is gone. STT works, nobody is recognized |
+| Voxprint can't hear a satellite | Three requests in a row from it brought no audio to the tee: see `not_captured` in [troubleshooting.md](troubleshooting.md). It goes away with the next request that is heard |
 | The Voxprint app runs another model | The app's model doesn't match the integration's. Update both |
 | Voiceprints were cleared | The stored voiceprints came from another model and were deleted. Enroll again |

@@ -265,6 +265,7 @@ async def test_an_app_with_another_model_raises_a_repair_until_it_answers_right(
     assert hass.states.get(KITCHEN_SENSOR).state == "Alice"
 
 
+@pytest.mark.parametrize("supported", [True, False])
 async def test_a_satellite_whose_engine_the_tee_cannot_hear_reports_it(
     hass: HomeAssistant,
     assist: None,
@@ -272,9 +273,12 @@ async def test_a_satellite_whose_engine_the_tee_cannot_hear_reports_it(
     config_entry: MockConfigEntry,
     satellites: dict[str, FakeSatellite],
     stt_engine: FakeSTT,
+    issue_registry: ir.IssueRegistry,
     monkeypatch: pytest.MonkeyPatch,
+    supported: bool,
 ) -> None:
     monkeypatch.setattr(tee, "install", lambda *args: False)
+    monkeypatch.setattr(tee, "supported", lambda entity_class: supported)
     config_entry.add_to_hass(hass)
     set_up = await hass.config_entries.async_setup(config_entry.entry_id)
     assert set_up
@@ -282,6 +286,50 @@ async def test_a_satellite_whose_engine_the_tee_cannot_hear_reports_it(
     assert bytes(stt_engine.received) == audio(1)
     assert fake_app.audio == []
     assert hass.states.get(KITCHEN_SENSOR).attributes["error"] == "not_captured"
+    await utter(hass, satellites[KITCHEN], audio(1))
+    await utter(hass, satellites[KITCHEN], audio(1))
+    repair = "unsupported_core" if not supported else f"not_captured_{KITCHEN}"
+    assert [issue_id for domain, issue_id in issue_registry.issues if domain == DOMAIN] == [repair]
+
+
+async def test_a_satellite_never_heard_raises_a_repair_until_it_is(
+    hass: HomeAssistant,
+    enrolled: MockConfigEntry,
+    satellites: dict[str, FakeSatellite],
+    issue_registry: ir.IssueRegistry,
+) -> None:
+    def deaf() -> None:
+        # STT on the satellite itself: straight to processing.
+        hass.states.async_set(KITCHEN, "idle", {"friendly_name": "Kitchen"})
+        hass.states.async_set(KITCHEN, "processing", {"friendly_name": "Kitchen"})
+
+    def issue() -> ir.IssueEntry | None:
+        return issue_registry.async_get_issue(DOMAIN, f"not_captured_{KITCHEN}")
+
+    deaf()
+    deaf()
+    await utter(hass, satellites[KITCHEN], audio(1))
+    deaf()
+    deaf()
+    assert issue() is None
+    deaf()
+    assert issue().translation_key == "not_captured"
+    assert issue().translation_placeholders == {"satellite": "Kitchen"}
+    assert issue_registry.async_get_issue(DOMAIN, f"not_captured_{BEDROOM}") is None
+    await utter(hass, satellites[KITCHEN], audio(1))
+    assert issue() is None
+
+
+async def test_a_satellite_taken_out_of_the_options_takes_its_repair_along(
+    hass: HomeAssistant, enrolled: MockConfigEntry, issue_registry: ir.IssueRegistry
+) -> None:
+    for _ in range(3):
+        hass.states.async_set(KITCHEN, "idle")
+        hass.states.async_set(KITCHEN, "processing")
+    assert issue_registry.async_get_issue(DOMAIN, f"not_captured_{KITCHEN}") is not None
+    hass.config_entries.async_update_entry(enrolled, options={**enrolled.options, CONF_SATELLITES: [BEDROOM]})
+    await hass.async_block_till_done()
+    assert issue_registry.async_get_issue(DOMAIN, f"not_captured_{KITCHEN}") is None
 
 
 async def test_the_loose_satellite_is_heard_like_any_other(
