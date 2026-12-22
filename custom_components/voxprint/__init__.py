@@ -12,17 +12,26 @@ from functools import partial
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_URL, Platform
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_entity_registry_updated_event
+from homeassistant.helpers.typing import ConfigType
 
 from .client import AppClient
-from .const import CONF_SATELLITES, CONF_THRESHOLD, SUBENTRY_SPEAKER
+from .const import CONF_SATELLITES, CONF_THRESHOLD, DOMAIN, SUBENTRY_SPEAKER
 from .recognizer import Recognizer, voiceprint_store
+from .services import async_setup_services
 
 PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
 type VoxprintConfigEntry = ConfigEntry[Recognizer]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: VoxprintConfigEntry) -> None:

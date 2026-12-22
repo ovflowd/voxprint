@@ -1,5 +1,43 @@
 # Automations and scripts
 
+## Ask who is speaking
+
+`voxprint.get_speaker` answers "who spoke the request that is being handled now". Call it from a script
+that Assist runs, or from a conversation agent's tool:
+
+```yaml
+- action: voxprint.get_speaker
+  response_variable: asker
+- if: "{{ asker.speaker != 'Alice' }}"
+  then:
+    - stop: Not allowed
+```
+
+It goes by the request's context, which the satellite, the conversation agent and the scripts it calls
+share. So it needs no satellite, never answers with another request's speaker, and names nobody when the
+script was started from the app, by an automation or from an unconfigured satellite. A score can arrive
+a moment after the transcript: the action waits up to `timeout` seconds for it, 1 by default and at most
+3.
+
+| Response | |
+|---|---|
+| `speaker` | The speaker's name, or `null` |
+| `person`, `user_id` | Their person entity and its user ID, if they have one |
+| `score` | The best speaker's score |
+| `error` | Why nobody was named, as on [the speaker sensor](entities.md): `listening` when the wait ran out, `no_utterance` when no satellite's last request has this context |
+
+An automation with a sentence trigger runs in a context of its own, so it gets `no_utterance` too: use the
+speaker sensor of `trigger.satellite_id` there.
+
+Call it before `assist_satellite.ask_question`: the answer is an utterance of its own, so after a question
+at the same satellite this gives `no_utterance`. Who answered is on that satellite's speaker sensor, a
+moment after the answer: wait until its `error` is no longer `listening`.
+
+A satellite that leaves the wake word to Home Assistant may give `no_utterance`: once more than five
+seconds pass before the wake word, Home Assistant no longer marks its states with the request's context.
+
+## Use the speaker sensor
+
 A speaker sensor answers "who spoke the last utterance at this satellite", not "who started this
 script". These rules keep a script honest:
 
@@ -15,7 +53,7 @@ script". These rules keep a script honest:
 - **Treat anything else as unknown.** A missing sensor, `unknown`, an error or a stale result all mean
   nobody was recognized. The templates below already do.
 
-## Only answer one person
+### Only answer one person
 
 In a script that Assist calls:
 
@@ -29,7 +67,7 @@ value_template: >-
 
 It refuses requests from the app, even Alice's own; the next script accepts both.
 
-## A logged-in user or a recognized voice
+### A logged-in user or a recognized voice
 
 Assist in the companion app or the browser runs as the logged-in user, so a script sees
 `context.user_id`. At a satellite there is no user, and the speaker sensor fills in. This script
@@ -72,7 +110,7 @@ Scripts that an LLM conversation agent calls as tools keep the conversation's co
 `context.user_id` is the app user there too. Don't expose the private entities themselves to Assist:
 expose the gated scripts instead, so the check always runs.
 
-## Score sensors for calibration
+### Score sensors for calibration
 
 A template sensor per enrolled speaker plots their score over time, which is what
 [calibration](enrollment.md#calibrate) needs:

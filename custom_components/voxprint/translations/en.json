@@ -122,6 +122,11 @@
       }
     }
   },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Voxprint isn't set up, or its entry is disabled or failed to load."
+    }
+  },
   "issues": {
     "app_incompatible": {
       "title": "The Voxprint app runs another model",
@@ -149,6 +154,18 @@
         "data_description": {
           "satellites": "Voxprint listens to these satellites only. Audio from the companion app, the browser or other satellites is never captured.",
           "threshold": "The lowest score that names a speaker, from 0.1 to 0.95. Higher lets fewer strangers through and turns away more utterances of enrolled speakers. Set it from your own satellites' scores: see the documentation on calibration."
+        }
+      }
+    }
+  },
+  "services": {
+    "get_speaker": {
+      "name": "Get speaker",
+      "description": "Tells who spoke the request that is being handled, once their voice is scored. Call it from a script that Assist runs, or from a conversation agent's tool: it goes by the request's context, and names nobody for anything else.",
+      "fields": {
+        "timeout": {
+          "name": "Timeout",
+          "description": "How long to wait for a score that isn't there yet, in seconds."
         }
       }
     }

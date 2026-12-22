@@ -102,9 +102,17 @@ def test_every_repair_and_entity_key_is_translated_and_has_an_icon() -> None:
         re.findall(r'delete_issue\([^)]*"(\w+)"\)', sources)
     )
     assert issues == set(TRANSLATIONS["issues"])
-    icons = json.loads((INTEGRATION / "icons.json").read_text())["entity"]
-    for platform, entities in icons.items():
+    icons = json.loads((INTEGRATION / "icons.json").read_text())
+    for platform, entities in icons["entity"].items():
         assert set(entities) == set(TRANSLATIONS["entity"][platform]), platform
+
+
+def test_every_action_is_described_translated_and_has_an_icon() -> None:
+    actions = yaml.safe_load((INTEGRATION / "services.yaml").read_text())
+    icons = json.loads((INTEGRATION / "icons.json").read_text())["services"]
+    assert set(actions) == set(TRANSLATIONS["services"]) == set(icons)
+    for name, action in actions.items():
+        assert set(action["fields"]) == set(TRANSLATIONS["services"][name]["fields"]), name
 
 
 def test_every_await_is_a_statement_of_its_own() -> None:
