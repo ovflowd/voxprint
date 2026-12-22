@@ -6,14 +6,15 @@ background task that starts when the audio ends, while the STT engine is still t
 
 Which satellite an STT stream comes from: a satellite turns `listening` inside its pipeline task,
 right before that task calls the STT engine (assist_satellite/entity.py, assist_pipeline). State
-changes are dispatched synchronously, so the state listener records the running task, and the tee
-claims a stream only when it runs in that same task. Audio from anywhere else (the companion app,
-the browser, a satellite that isn't configured) is never captured.
+changes are dispatched synchronously, so the state listener marks the pipeline's context, and the tee
+claims a stream only where it finds that mark: in the same task, or in one the pipeline started from
+it, as Home Assistant 2027.1 does for STT. Audio from anywhere else (the companion app, the browser,
+a satellite that isn't configured) is never captured.
 """
 
 from __future__ import annotations
 
-import asyncio
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import partial
 import logging
@@ -55,6 +56,10 @@ DATA_STORE: HassKey[Store[dict[str, Any]]] = HassKey(DOMAIN)
 SAVE_DELAY_S = 10
 # The signal key for changes to enrollment or a voiceprint. Results use the satellite's entity ID.
 SPEAKERS = "speakers"
+# Set where a satellite starts listening, and inherited by the tasks its pipeline creates from there: which
+# recognizer heard it, the satellite, and the utterance's number. The reference is weak: a timer set by voice keeps
+# this context for as long as it runs, and must not keep an unloaded recognizer's voiceprints with it.
+_UTTERANCE: ContextVar[tuple[weakref.ref[Recognizer], str, int] | None] = ContextVar("voxprint_utterance", default=None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +101,6 @@ class Recognizer:
         self._store = voiceprint_store(hass)
         self._seq = dict.fromkeys(self.satellites, 0)
         self._captured = dict.fromkeys(self.satellites, 0)
-        self._pending: weakref.WeakKeyDictionary[asyncio.Task[Any], tuple[str, int]] = weakref.WeakKeyDictionary()
         self._teed: weakref.WeakSet[stt.SpeechToTextEntity] = weakref.WeakSet()
         self._unsub_satellites: CALLBACK_TYPE | None = None
         self._cancel_enroll: CALLBACK_TYPE | None = None
@@ -169,8 +173,7 @@ class Recognizer:
         old, new = event.data["old_state"], event.data["new_state"]
         if new is not None and new.state == AssistSatelliteState.LISTENING:
             self._seq[satellite] += 1
-            if (task := asyncio.current_task()) is not None:
-                self._pending[task] = (satellite, self._seq[satellite])
+            _UTTERANCE.set((weakref.ref(self), satellite, self._seq[satellite]))
             self._ensure_tees()
             self._publish(satellite, Result("listening"))
         elif old is not None and old.state == AssistSatelliteState.LISTENING:
@@ -188,11 +191,17 @@ class Recognizer:
 
     @callback
     def _on_start(self, metadata: stt.SpeechMetadata) -> tee.Capture | None:
-        task = asyncio.current_task()
-        claim = self._pending.pop(task, None) if task is not None else None
-        if claim is None:
+        utterance = _UTTERANCE.get()
+        if utterance is None or utterance[0]() is not self:
             return None
-        satellite, seq = claim
+        _, satellite, seq = utterance
+        # One stream per utterance, and only while the satellite listens to it: a later stream from the same pipeline,
+        # or from something it left running, isn't the speaker.
+        state = self.hass.states.get(satellite)
+        if state is None or state.state != AssistSatelliteState.LISTENING:
+            return None
+        if seq != self._seq[satellite] or seq == self._captured[satellite]:
+            return None
         if not _is_16k_mono_pcm(metadata):
             _LOGGER.debug("%s sent audio Voxprint can't read: %s", satellite, metadata)
             return None

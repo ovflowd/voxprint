@@ -34,10 +34,12 @@ a repair says so.
 
 A satellite switches to `listening` from inside the task that runs its pipeline, right before that
 task calls the STT engine, and Home Assistant delivers state changes to listeners synchronously. So
-when a configured satellite starts listening, Voxprint notes the running task, and the tee claims an
-audio stream only when it runs in that same task. Audio from the companion app, the browser, an
-automation or a satellite that isn't configured runs elsewhere and is never captured. Two satellites
-talking at once each get their own result.
+when a configured satellite starts listening, Voxprint marks the running context, and the tee claims an
+audio stream only where it finds that mark: in the same task, or in one started from it, as the pipeline
+does for STT since Home Assistant 2027.1.
+Each mark is good for one stream, and only while the satellite is listening to that utterance. Audio from
+the companion app, the browser, an automation or a satellite that isn't configured runs elsewhere and is
+never captured. Two satellites talking at once each get their own result.
 
 ## Scoring
 

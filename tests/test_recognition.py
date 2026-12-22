@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
+from contextvars import copy_context
 from typing import Any
 
 from aiohttp import ClientError
+from homeassistant.components import stt
 from homeassistant.components.assist_pipeline import PipelineEventType
 from homeassistant.const import EVENT_STATE_CHANGED
 from homeassistant.core import HomeAssistant, State
@@ -168,6 +170,106 @@ async def test_audio_from_outside_a_satellite_is_never_captured(
     assert result.text == STT_TEXT
     assert fake_app.audio == []
     assert hass.states.get(KITCHEN_SENSOR) == before
+
+
+async def test_stt_in_a_task_of_its_own_is_heard(
+    hass: HomeAssistant,
+    enrolled: MockConfigEntry,
+    satellites: dict[str, FakeSatellite],
+    fake_app: FakeApp,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The pipeline of Home Assistant 2027.1 runs the STT call in a child task.
+    in_place = FakeSTT.internal_async_process_audio_stream
+
+    async def in_a_task(self: FakeSTT, *args: Any, **kwargs: Any) -> stt.SpeechResult:
+        return await asyncio.create_task(in_place(self, *args, **kwargs))
+
+    monkeypatch.setattr(FakeSTT, "internal_async_process_audio_stream", in_a_task)
+    fake_app.delay = 0.05
+    await asyncio.gather(satellites[KITCHEN].utter(audio(1)), satellites[BEDROOM].utter(audio(2)))
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(KITCHEN_SENSOR).state == "Alice"
+    assert hass.states.get("sensor.bedroom_speaker").state == "Bob"
+
+
+@pytest.mark.parametrize("reloaded", [False, True])
+async def test_a_stream_from_something_a_pipeline_left_running_is_never_captured(
+    hass: HomeAssistant,
+    enrolled: MockConfigEntry,
+    satellites: dict[str, FakeSatellite],
+    stt_engine: FakeSTT,
+    fake_app: FakeApp,
+    monkeypatch: pytest.MonkeyPatch,
+    reloaded: bool,
+) -> None:
+    async def browser() -> AsyncIterator[bytes]:
+        yield audio(2)
+
+    async def later() -> None:
+        await wake.wait()
+        await stt_engine.internal_async_process_audio_stream(META, browser())
+
+    wake = asyncio.Event()
+    left_running: list[asyncio.Task[None]] = []
+    process = FakeSTT.async_process_audio_stream
+
+    async def process_and_leave_a_task(self: FakeSTT, *args: Any, **kwargs: Any) -> stt.SpeechResult:
+        if not left_running:
+            left_running.append(asyncio.create_task(later()))
+        return await process(self, *args, **kwargs)
+
+    monkeypatch.setattr(FakeSTT, "async_process_audio_stream", process_and_leave_a_task)
+    await utter(hass, satellites[KITCHEN], audio(1))
+    if reloaded:
+        await hass.config_entries.async_reload(enrolled.entry_id)
+        hass.states.async_set(KITCHEN, "listening")
+    wake.set()
+    await left_running[0]
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert fake_app.audio == [audio(1)]
+
+
+async def test_an_utterance_is_one_stream_of_its_own_request(
+    hass: HomeAssistant,
+    enrolled: MockConfigEntry,
+    stt_engine: FakeSTT,
+    fake_app: FakeApp,
+) -> None:
+    async def stream(voice: int) -> None:
+        async def chunks() -> AsyncIterator[bytes]:
+            yield audio(voice)
+
+        await stt_engine.internal_async_process_audio_stream(META, chunks())
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    hass.states.async_set(KITCHEN, "listening")
+    earlier = copy_context()
+    hass.states.async_set(KITCHEN, "processing")
+    hass.states.async_set(KITCHEN, "listening")
+    await asyncio.create_task(stream(2), context=earlier)
+    assert fake_app.audio == []
+    await stream(1)
+    await stream(2)
+    assert fake_app.audio == [audio(1)]
+
+
+async def test_a_stream_after_a_request_that_was_not_heard_is_never_captured(
+    hass: HomeAssistant,
+    enrolled: MockConfigEntry,
+    stt_engine: FakeSTT,
+    fake_app: FakeApp,
+) -> None:
+    async def browser() -> AsyncIterator[bytes]:
+        yield audio(2)
+
+    # The same task all along: the mark of the request outlives it, because no stream came to use it.
+    hass.states.async_set(KITCHEN, "listening")
+    hass.states.async_set(KITCHEN, "processing")
+    assert hass.states.get(KITCHEN_SENSOR).attributes["error"] == "not_captured"
+    await stt_engine.internal_async_process_audio_stream(META, browser())
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert fake_app.audio == []
 
 
 async def test_a_satellite_that_is_not_configured_is_never_captured(
