@@ -20,7 +20,7 @@ it first (step 3); step 6 moves it into Voxprint instead of enrolling again.
 | `error: addon_unavailable` | `app_unavailable`, or `app_timeout` |
 | `error: tee_not_installed` | `not_captured`, plus a repair |
 | `error: no utterance yet` | `no_utterance` |
-| Satellite gate: listening in the last 3 s | The exact pipeline task of the configured satellite |
+| Satellite gate: listening in the last 3 s | The configured satellite's own pipeline, while it listens |
 | One STT entity, `stt.home_assistant_cloud` | Every STT entity, so the Voice PE's second assistant is heard too, whatever its engine |
 | App hostname `local-aelita-voiceprint` | `<repository hash>-voxprint`, filled in by the config flow |
 | `/config/.storage/aelita_voice_match` | `/config/.storage/voxprint` |
