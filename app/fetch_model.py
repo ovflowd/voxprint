@@ -14,8 +14,10 @@ import sys
 import urllib.request
 
 NAME = "wespeaker_en_voxceleb_resnet34_LM.onnx"
-# The release tag's spelling is upstream's.
-URL = f"https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/{NAME}"
+# A fixed revision in the exporter's own Hugging Face repository: a sherpa-onnx release asset can be uploaded again
+# under the same name, and then no longer matches the checksum.
+REVISION = "a8055d6daef723a6a4ecf4de233708575bf4994f"
+URL = f"https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/{REVISION}/{NAME}"
 SHA256 = "e9848563da86f263117134dfd7ad63c92355b37de492b55e325400c9d9c39012"
 
 

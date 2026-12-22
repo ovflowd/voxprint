@@ -6,7 +6,7 @@ built, checks it against a pinned SHA-256 (app/fetch_model.py) and uses it unmod
 
   WeSpeaker ResNet34-LM, trained on VoxCeleb
   File:    wespeaker_en_voxceleb_resnet34_LM.onnx
-  Source:  https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-recongition-models
+  Source:  https://huggingface.co/csukuangfj/speaker-embedding-models
   License: Creative Commons Attribution 4.0 International (CC BY 4.0),
            https://creativecommons.org/licenses/by/4.0/
            WeSpeaker's pretrained models follow the license of their training data,
